@@ -11,7 +11,7 @@ test("logic module loads without the Worker runtime", () => {
 });
 
 test("validJob accepts a complete job", () => {
-  assert.deepEqual(validJob(GOOD), { ...GOOD, model: "", lora: "", turbo: false });
+  assert.deepEqual(validJob(GOOD), { ...GOOD, model: "", lora: "", turbo: false, base_family: "" });
 });
 
 test("validJob applies documented defaults", () => {
@@ -104,7 +104,7 @@ test("agentGate implements queue/reject thresholds", () => {
 });
 
 test("queue policy constants match the documented values", () => {
-  assert.equal(LEASE_MS, 15 * 60 * 1000);
+  assert.equal(LEASE_MS, 60 * 60 * 1000);
   assert.equal(PENDING_MAX_MS, 10 * 60 * 1000);
   assert.equal(AGENT_SOFT_MS, 90 * 1000);
   assert.equal(AGENT_HARD_MS, 300 * 1000);

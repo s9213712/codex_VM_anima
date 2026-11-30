@@ -57,5 +57,5 @@ node scripts/health.mjs
 ## 這個環境做不到的事
 
 - 沒有 GPU：不要嘗試在這裡跑 ComfyUI 生成圖片
-- VM 生命週期短：不要在這裡常駐 `vm/agent.py`，relay 的租約是 15 分鐘
+- VM 生命週期短：不要在這裡常駐 `vm/agent.py`，relay 的租約是 60 分鐘
 - 不要在雲端 VM 執行 `wrangler deploy`（會動到正式服務），除非 owner 明確要求

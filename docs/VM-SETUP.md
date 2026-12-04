@@ -227,3 +227,9 @@ journalctl -u anima-agent -f      # 看即時 log
    - 送一張 128x128 steps=1 的測試，GET /v1/jobs/<id>/image 得到合法 PNG
 6. 把驗證結果（含 PNG 尺寸）回報，失敗要貼出 journalctl 最後 50 行。
 ```
+
+## 9. 舊版 Codex CPU 節點的相容範圍
+
+既有 `work/anima-restore` 版本的 localhost Anima API 與 `relay/agent.py` 仍使用相同的心跳、領單、進度、PNG 完成契約，可以恢復原本的 Anima Base v1.0 + Turbo v0.2 服務。該節點固定使用這組模型，不會因新版網頁傳入 `model`、`lora`、`turbo` 或 `base_family` 就切換模型；網頁選單不代表該 CPU 節點已安裝或支援所有選項。以實際節點回報與生成 metadata 為準，擴充模型需要另外實作與驗證。
+
+網頁切換後端只儲存路由選擇，不會替 Codex VM 開機。代理離線時，模型與資源欄位標示「舊快照」和最後心跳時間；那不是現在可接單或可出圖的證明。

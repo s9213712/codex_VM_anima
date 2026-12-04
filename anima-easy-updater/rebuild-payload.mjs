@@ -39,6 +39,7 @@ const RELAY_FILES = [
   "package-lock.json",
   "wrangler.jsonc",
   "test/relay.test.js",
+  "test/ui.test.js",
   "scripts/build-ui.mjs",
   "scripts/health.mjs",
   "README.txt",

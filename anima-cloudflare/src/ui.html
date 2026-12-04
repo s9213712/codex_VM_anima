@@ -201,24 +201,22 @@ async function refresh(){
     const online = h.agent_recent;
     $("s-agent").innerHTML = online
       ? `<span class="dot ${age!=null && age>90?"warn":"ok"}"></span>在線${age!=null?`（${age}s 前）`:""}`
-      : '<span class="dot bad"></span>離線';
-    $("s-backend").innerHTML = online
-      ? '<span class="dot ok"></span>VM（Codex 雲端）'
-      : (h.fallback_configured
-        ? '<span class="dot warn"></span>PC fallback（本機 ComfyUI 出圖）'
-        : '<span class="dot bad"></span>無後端（任務將失敗）');
-    const m = h.agent?.system?.model;
-    $("s-model").textContent = m ? `${m.state}${m.lora_name?" · "+m.lora_name:""}` : "—";
+      : `<span class="dot bad"></span>離線${age!=null?`（最後心跳 ${age} 秒前）`:"（尚無心跳）"}`;
+    const backendOnline = ["local", "colab"].includes(h.active_backend) && h.backend?.online;
+    const sysv = backendOnline ? h.backend.system : (h.agent?.system || h.system || null);
+    const currentSnapshot = backendOnline || online;
+    const stalePrefix = currentSnapshot ? "" : `舊快照（${age!=null?age+" 秒前":"時間未知"}） · `;
+    const m = sysv?.model;
+    $("s-model").textContent = m ? `${stalePrefix}${m.state}${m.lora_name?" · "+m.lora_name:""}` : (currentSnapshot ? "—" : "代理離線（無可用模型快照）");
     $("s-queue").textContent = `待處理 ${h.pending ?? 0} / 執行中 ${h.running ?? 0}`;
     $("s-policy").dataset.fallback = h.fallback_configured ? "1" : "0";
-    const sysv = h.agent?.system || h.system || h.backend?.system || null;
     const cpu = sysv?.cpu?.usage_percent ?? sysv?.cpu?.quota_usage_percent ?? null;
     const memU = Number(sysv?.memory?.used ?? (sysv?.memory?.used_bytes ? sysv.memory.used_bytes/1e9 : NaN));
     const memT = Number(sysv?.memory?.total ?? (sysv?.memory?.limit_bytes ? sysv.memory.limit_bytes/1e9 : NaN));
     const gpu = sysv?.gpu || null;
-    $("s-res").textContent = (cpu != null || !isNaN(memT)) ? `${cpu ?? "?"}% · ${isNaN(memU)?"?":(memU/1.0737).toFixed(1)}/${isNaN(memT)?"?":Math.round(memT/1.0737)}G` : "—";
-    $("s-gpu").textContent = gpu ? `${gpu.util_percent}% · ${gpu.vram_used}/${gpu.vram_total}G` : "—";
-    drawResChart(sysv?.history || []);
+    $("s-res").textContent = (cpu != null || !isNaN(memT)) ? `${stalePrefix}${cpu ?? "?"}% · ${isNaN(memU)?"?":(memU/1.0737).toFixed(1)}/${isNaN(memT)?"?":Math.round(memT/1.0737)}G` : "—";
+    $("s-gpu").textContent = gpu ? `${stalePrefix}${gpu.util_percent}% · ${gpu.vram_used}/${gpu.vram_total}G` : "—";
+    drawResChart(currentSnapshot ? (sysv?.history || []) : []);
     $("s-err").textContent = h.last_error || "—";
     const be = h.backend || {};
     const labels = {colab:"Colab T4（CLI）", "colab-down":"Colab（隧道斷線）", "colab-unset":"Colab（未設網址）",
@@ -275,9 +273,10 @@ function fmt(ts){ return ts ? new Date(ts).toLocaleTimeString() : "—"; }
 
 function drawResChart(hist){
   const c = document.getElementById("res-chart");
-  if(!c || !hist || hist.length < 2) return;
+  if(!c) return;
   const ctx = c.getContext("2d");
   ctx.clearRect(0, 0, c.width, c.height);
+  if(!hist || hist.length < 2) return;
   const series = [["cpu", "#7aa2ff"], ["mem", "#67d38b"], ["gpu", "#f7a76c"], ["vram", "#e06c9f"]];
   for(const [key, color] of series){
     const pts = hist.map((p, i) => [i / (hist.length - 1) * c.width, c.height - (p[key] ?? 0) / 100 * c.height]);
@@ -469,24 +468,47 @@ applyCfg();
 renderRecent();
 refresh();
 $("f-turbo").addEventListener("change", e=>{ const st=$("steps") || document.querySelector("[id*=step]"); if(st){ st.value = e.target.checked ? 8 : 30; } });
+let savedMode = "auto";
+const modeNames = {auto:"自動", local:"本機", colab:"Colab", vm:"VM（Codex）"};
+function showMode(result){
+  savedMode = result.mode;
+  $("modeSel").value = savedMode;
+  if(typeof result.colab_url === "string") $("colabUrl").value = result.colab_url;
+  $("colabRow").style.display = savedMode === "colab" ? "flex" : "none";
+}
 async function loadMode(){
   try{
-    const m = await (await api("/v1/backend")).json();
-    $("modeSel").value = m.mode || "auto";
-    $("colabUrl").value = m.colab_url || "";
-    $("colabRow").style.display = m.mode === "colab" ? "flex" : "none";
+    const result = await (await api("/v1/backend")).json();
+    if(Object.hasOwn(modeNames, result.mode)) showMode(result);
   }catch(e){}
 }
+async function saveMode(body){
+  const result = await (await api("/v1/backend", {method:"POST", body:JSON.stringify(body)})).json();
+  if(result.ok !== true || result.mode !== body.mode) throw new Error("伺服器未確認後端設定");
+  showMode(result);
+  return result;
+}
 $("modeSel").addEventListener("change", async e=>{
-  const body = {mode: e.target.value};
-  if(e.target.value === "colab" && $("colabUrl").value) body.colab_url = $("colabUrl").value.trim();
-  const r = await api("/v1/backend", {method:"POST", body: JSON.stringify(body)});
-  toast(r.mode ? "後端模式 → " + r.mode : "設定失敗");
-  if(r.colab_url !== undefined) $("colabUrl").value = r.colab_url;
+  const body = {mode:e.target.value};
+  if(body.mode === "colab" && $("colabUrl").value) body.colab_url = $("colabUrl").value.trim();
+  e.target.disabled = true;
+  try{
+    const result = await saveMode(body);
+    toast("後端模式已切換為 " + modeNames[result.mode]);
+    await refresh();
+  }catch(error){
+    $("modeSel").value = savedMode;
+    toast("設定失敗：" + error.message);
+  }finally{ e.target.disabled = false; }
 });
 $("colabUrl").addEventListener("change", async e=>{
-  const r = await api("/v1/backend", {method:"POST", body: JSON.stringify({mode:"colab", colab_url:e.target.value.trim()})});
-  toast(r.ok ? "Colab 網址已儲存" : "儲存失敗");
+  e.target.disabled = true;
+  try{
+    await saveMode({mode:"colab", colab_url:e.target.value.trim()});
+    toast("Colab 網址已儲存");
+    await refresh();
+  }catch(error){ toast("儲存失敗：" + error.message); }
+  finally{ e.target.disabled = false; }
 });
 loadMode();
 timer = setInterval(()=>{ if(cfg.key && !document.hidden) refresh(); }, 4000);
